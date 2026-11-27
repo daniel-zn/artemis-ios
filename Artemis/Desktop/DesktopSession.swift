@@ -12,9 +12,10 @@ import SwiftUI
 final class DesktopSession {
     enum ModifierState {
         case off
-        /// Held for the next key or click, then released.
+        /// Held for the next key or click, then released: pressed around that key on the PC.
         case latched
-        /// Held until tapped again.
+        /// Held until tapped again: down on the PC all that time, as a held key is (Alt stays
+        /// down through Tab, Tab, so Windows' app switcher stays open).
         case locked
     }
 
@@ -48,6 +49,8 @@ final class DesktopSession {
         var shortcut: (Shortcut) -> Void = { _ in }
         var typeClipboard: () -> Void = {}
         var key: (UInt16) -> Void = { _ in }
+        /// A modifier was locked (true) or came out of its lock (false).
+        var modifierLocked: (Modifier, Bool) -> Void = { _, _ in }
         var disconnect: () -> Void = {}
         var moveBar: (CGSize) -> Void = { _ in }
         var endMoveBar: () -> Void = {}
@@ -75,18 +78,18 @@ final class DesktopSession {
         lastModifierTap[modifier] = now
         switch state(of: modifier) {
         case .off: modifiers[modifier] = .latched
-        case .latched: modifiers[modifier] = doubleTap ? .locked : .off
-        case .locked: modifiers[modifier] = .off
+        case .latched:
+            modifiers[modifier] = doubleTap ? .locked : .off
+            if doubleTap { actions.modifierLocked(modifier, true) }
+        case .locked:
+            modifiers[modifier] = .off
+            actions.modifierLocked(modifier, false)
         }
     }
 
     /// The modifiers held right now, as Moonlight's flags.
     var activeModifierFlags: UInt8 {
         modifiers.filter { $0.value != .off }.keys.reduce(0) { $0 | $1.flag }
-    }
-
-    var activeModifiers: [Modifier] {
-        Modifier.pressOrder.filter { state(of: $0) != .off }
     }
 
     /// After a key or click: the ones held for one key come up.
@@ -131,8 +134,8 @@ struct Shortcut: Identifiable {
         modifiers.reduce(0) { $0 | $1.flag }
     }
 
-    /// Edit commands, then Windows ones. Ctrl+Alt+Del and Win+L aren't offered: Windows
-    /// ignores them when they come from injected input, which is how the host types.
+    /// Edit commands, then Windows ones. Ctrl+Alt+Del isn't offered: Windows ignores it when it
+    /// comes from injected input, which is how the host types.
     static let common: [Shortcut] = [
         Shortcut(title: "Copy", symbol: "doc.on.doc", keyCode: KeyCode.letter("c"), modifiers: [.ctrl]),
         Shortcut(title: "Paste", symbol: "doc.on.clipboard", keyCode: KeyCode.letter("v"), modifiers: [.ctrl]),

@@ -202,9 +202,6 @@
     _streamView.pointerMoved = ^(CGPoint normalized) {
         [desktop pointerMovedExternallyTo:normalized];
     };
-    _streamView.pasteKey = ^BOOL(UIPress* press, BOOL down) {
-        return [desktop pasteKeyPress:press down:down];
-    };
     [self addChildViewController:_desktop];
     _desktop.view.frame = self.view.bounds;
     _desktop.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

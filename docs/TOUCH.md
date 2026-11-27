@@ -96,22 +96,33 @@ The iOS keyboard, with a key row above it that sends real key events (`LiSendKey
   and in landscape: the keys reach under the button, the last one ends beside it, the button stays put, a swipe
   down leaves the keyboard up, the button closes it and nothing else moves). The control bar's keyboard button and
   the three-finger tap open and close it too.
-- Ctrl, Alt, Win and Shift are sticky: tap = held for the next key or click (then released), double tap = locked
-  until tapped again. A typed letter with Ctrl held sends Ctrl+letter; a click with a modifier held sends e.g.
-  Ctrl+click.
+- Ctrl, Alt, Win and Shift are sticky: tap = held for the next key or click (pressed around it, then released),
+  double tap = locked: the key goes down on the PC and stays down until tapped again, so locked Alt then Tab, Tab
+  walks the app switcher and the tap that unlocks Alt picks the app. Unlocking a Win or Alt that pressed nothing
+  sends an unassigned key (0xE8) first, so it doesn't open Start or the menu bar. A typed letter with Ctrl held
+  sends Ctrl+letter; a click with a modifier held sends e.g. Ctrl+click. Shortcuts and clicks leave a locked or
+  hardware-held modifier down (`DesktopTests/testShortcutModifiersStayHeld`).
 - Typed text: letters (Shift for capitals), digits, space, Tab and US punctuation (with Shift where a US keyboard
   needs it) as key events, the way upstream's `KeyboardSupport` translates them; other characters (accents, emoji) as
   Unicode text (`LiSendUtf8TextEvent`). Backspace and Return are keys. Keys matter on Windows' sign-in screen, UAC
   and Ctrl+Alt+Del screens (the secure desktop): they ignore Unicode text, so a password typed there must be keys.
   A password with characters that have no US key (é, £, €) can't be typed there.
-- Hardware keyboards work as in upstream Moonlight (`KeyboardSupport`), with or without the on-screen keyboard.
+- Hardware keyboards, with or without the on-screen keyboard: every press and release goes to the PC as it
+  happens (`DesktopViewController.pressesBegan/Ended/Cancelled`, mapped by `KeyboardSupport.virtualKeyForKey`), so
+  held Alt + Tab, Tab browses the switcher and Win+L arrives as Win down, L down, L up, Win up. Upstream's
+  `UIKeyCommand`s for Alt/Ctrl/Shift+letter are gone: they caught those combos before `pressesBegan` and sent their
+  own modifier press and release on another queue, so Alt went up on the PC while still held. ⌘ is Win; iOS keeps
+  ⌘Tab, ⌘Space and Globe for itself. Key row and hardware keys share one record of what's down on the PC
+  (`HostKeyboard.swift`, checked by `Scripts/key-tests.sh` without a Simulator) and all go out on one serial queue
+  in order.
 
 Shortcuts menu (control bar): Copy, Paste, Undo, Select All; More Editing (Cut, Redo, Find, Save); Windows: Switch Apps (Alt+Tab), Start
 (Win), Show Desktop (Win+D), File Explorer (Win+E), Task Manager (Ctrl+Shift+Esc), Close Window (Alt+F4),
 Screenshot (Win+Shift+S); Type Clipboard (types the iPhone's clipboard text, as keys like typed text, so a copied
-password works on the sign-in screen; the sticky modifiers don't apply). Not offered: Ctrl+Alt+Del and Win+L —
-Windows reserves them (the secure attention sequence) and ignores them when they come from injected input, which is
-how Apollo types.
+password works on the sign-in screen; the sticky modifiers don't apply). Not offered: Ctrl+Alt+Del — Windows
+reserves it (the secure attention sequence) and ignores it when it comes from injected input, which is how Apollo
+types. Windows ignores an injected Win+L too, so Apollo locks the PC itself when a client sends one (Win, then l on
+the key row, or ⌘L on a hardware keyboard; danielzn-Apollo `lock_after_stream::is_lock_shortcut`).
 
 ## Layout
 

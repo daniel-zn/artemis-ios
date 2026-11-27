@@ -605,6 +605,58 @@ final class DesktopTests: XCTestCase {
         }
     }
 
+    /// Shortcuts that need a modifier held, from the key row and from a hardware keyboard, as
+    /// the PC gets them. Alt locked in the key row stays down through Tab, Tab (Windows' app
+    /// switcher stays open and moves on) and comes up when Alt is tapped off; Win tapped once then
+    /// a typed l is Win+L. A hardware keyboard's keys go out as they go down and up, with the
+    /// keyboard hidden and shown: Option+Tab is Alt down, Tab, Alt up (UIKit's key commands once
+    /// sent Alt up again before the Tab), ⌘L is Win+L.
+    func testShortcutModifiersStayHeld() {
+        let tag = "\(appearance)-portrait-L-shortcut-modifiers"
+        let (app, desktop) = connect(orientation: .portrait)
+        openKeyboard(app, tag: tag)
+
+        // Alt locked: down once, Tab twice, up once
+        var count = state(desktop).count
+        app.buttons["key.Alt"].doubleTap()
+        XCTAssertEqual(app.buttons["key.Alt"].value as? String, "Locked", "\(tag): Alt didn't lock")
+        app.buttons["key.Tab"].tap()
+        app.buttons["key.Tab"].tap()
+        app.buttons["key.Alt"].tap()
+        XCTAssertEqual(app.buttons["key.Alt"].value as? String ?? "", "", "\(tag): Alt stayed locked")
+        var new = events(desktop, since: count)
+        XCTAssertEqual(new, ["keydown 0xA4", "key 0x09", "key 0x09", "keyup 0xA4"], "\(tag) locked Alt + Tab, Tab: \(new)")
+
+        // Win tapped once, then a typed l: Win+L
+        count = state(desktop).count
+        app.buttons["key.Win"].tap()
+        typeKeys(app, "l")
+        new = events(desktop, since: count)
+        XCTAssertEqual(new, ["key 0x4C +win"], "\(tag) Win + l: \(new)")
+        XCTAssertEqual(app.buttons["key.Win"].value as? String ?? "", "", "\(tag): Win stayed held")
+
+        // A hardware keyboard with the iOS keyboard up: the key capture's presses
+        let hardware = ["keydown 0xA4", "keydown 0x09", "keyup 0x09", "keyup 0xA4",
+                        "keydown 0x5B", "keydown 0x4C", "keyup 0x4C", "keyup 0x5B"]
+        count = state(desktop).count
+        app.typeKey(XCUIKeyboardKey.tab, modifierFlags: .option)
+        app.typeKey("l", modifierFlags: .command)
+        sleep(1)
+        new = events(desktop, since: count)
+        XCTAssertEqual(new, hardware, "\(tag) hardware keyboard, keyboard up: \(new)")
+
+        // And hidden: the desktop view's presses
+        closeKeyboard(app)
+        sleep(1)
+        count = state(desktop).count
+        app.typeKey(XCUIKeyboardKey.tab, modifierFlags: .option)
+        app.typeKey("l", modifierFlags: .command)
+        sleep(1)
+        new = events(desktop, since: count)
+        XCTAssertEqual(new, hardware, "\(tag) hardware keyboard, keyboard hidden: \(new)")
+        app.terminate()
+    }
+
     // MARK: Helpers
 
     /// The element's frame once a scroll has come to rest (unchanged for half a second).
@@ -897,14 +949,17 @@ final class DesktopTests: XCTestCase {
         XCTAssertEqual(new, ["key 0x1B", "key 0x43 +ctrl", "key 0x48", "key 0x49"], "\(tag) keys: \(new)")
         XCTAssertEqual(app.buttons["key.Ctrl"].value as? String ?? "", "", "\(tag): Ctrl stayed held")
         // A locked modifier stays for several keys
+        count = state(desktop).count
         app.buttons["key.Shift"].doubleTap()
         XCTAssertEqual(app.buttons["key.Shift"].value as? String, "Locked", "\(tag): Shift didn't lock")
+        XCTAssertEqual(events(desktop, since: count), ["keydown 0xA0"], "\(tag) shift locked: \(events(desktop, since: count))")
         count = state(desktop).count
         app.buttons["key.Left"].tap()
         app.buttons["key.Left"].tap()
         app.buttons["key.Shift"].tap()
         new = events(desktop, since: count)
-        XCTAssertEqual(new, ["key 0x25 +shift", "key 0x25 +shift"], "\(tag) locked shift: \(new)")
+        // Locked, Shift is down on the PC from the double tap until it's tapped off
+        XCTAssertEqual(new, ["key 0x25", "key 0x25", "keyup 0xA0"], "\(tag) locked shift: \(new)")
         app.buttons["key.page"].tap()
         XCTAssertTrue(app.buttons["key.F5"].waitForExistence(timeout: 3), "\(tag): no function keys")
         count = state(desktop).count

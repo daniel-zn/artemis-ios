@@ -11,56 +11,10 @@
 
 @implementation KeyboardSupport
 
-+ (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down API_AVAILABLE(ios(13.4)) {
-    if (press.key != nil) {
-        return [KeyboardSupport sendKeyEvent:press.key down:down];
-    }
-    else {
-        short keyCode;
-
-        switch (press.type) {
-            case UIPressTypeUpArrow:
-                keyCode = 0x26;
-                break;
-            case UIPressTypeDownArrow:
-                keyCode = 0x28;
-                break;
-            case UIPressTypeLeftArrow:
-                keyCode = 0x25;
-                break;
-            case UIPressTypeRightArrow:
-                keyCode = 0x27;
-                break;
-            default:
-                // Unhandled press type
-                return NO;
-        }
-        
-        LiSendKeyboardEvent(0x8000 | keyCode,
-                            down ? KEY_ACTION_DOWN : KEY_ACTION_UP,
-                            0);
-        
-        return YES;
-    }
-}
-
-+ (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down API_AVAILABLE(ios(13.4)) {
-    char modifierFlags = 0;
++ (short)virtualKeyForKey:(UIKey*)key extended:(BOOL*)extended API_AVAILABLE(ios(13.4)) {
     short keyCode = 0;
-    
-    if (key.modifierFlags & UIKeyModifierShift) {
-        modifierFlags |= MODIFIER_SHIFT;
-    }
-    if (key.modifierFlags & UIKeyModifierAlternate) {
-        modifierFlags |= MODIFIER_ALT;
-    }
-    if (key.modifierFlags & UIKeyModifierControl) {
-        modifierFlags |= MODIFIER_CTRL;
-    }
-    if (key.modifierFlags & UIKeyModifierCommand) {
-        modifierFlags |= MODIFIER_META;
-    }
-    
+    *extended = NO;
+
     // This converts UIKeyboardHIDUsage values to Win32 VK_* values
     // https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes
     if (key.keyCode >= UIKeyboardHIDUsageKeyboardA &&
@@ -202,7 +156,7 @@
                 break;
             case UIKeyboardHIDUsageKeypadEnter:
                 keyCode = 0x0D;
-                modifierFlags |= MODIFIER_EXTENDED;
+                *extended = YES;
                 break;
             case UIKeyboardHIDUsageKeypadPeriod:
                 keyCode = 0x6E;
@@ -253,16 +207,11 @@
                 keyCode = 0x1B; // This value corresponds to "Escape", which is missing from most Apple branded iPad keyboards.
                 break;
             default:
-                NSLog(@"Unhandled HID usage: %lu", (unsigned long)key.keyCode);
-                assert(0);
-                return false;
+                // Not a key the PC has (media keys, brightness…)
+                return 0;
         }
     }
-    
-    LiSendKeyboardEvent(0x8000 | keyCode,
-                        down ? KEY_ACTION_DOWN : KEY_ACTION_UP,
-                        modifierFlags);
-    return true;
+    return keyCode;
 }
 
 + (struct KeyEvent)translateKeyEvent:(unichar)inputChar withModifierFlags:(UIKeyModifierFlags)modifierFlags {

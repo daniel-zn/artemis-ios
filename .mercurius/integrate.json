@@ -34,6 +34,17 @@
       "timeout": 10
     },
     {
+      "name": "keys",
+      "run": "Scripts/key-tests.sh",
+      "inputs": [
+        "Artemis/Desktop/HostKeyboard.swift",
+        "ArtemisKeyTests/**",
+        "Scripts/key-tests.sh"
+      ],
+      "line": "build",
+      "timeout": 10
+    },
+    {
       "name": "clipboard",
       "run": "Scripts/clipboard-tests.sh",
       "inputs": [
@@ -122,6 +133,11 @@
               "Artemis/Desktop/ControlBar.swift",
               "Artemis/Desktop/TouchInterpreter.swift",
               "Artemis/Desktop/DesktopViewController.swift",
+              "Artemis/Desktop/HostKeyboard.swift",
+              "Artemis/Desktop/DesktopInput.swift",
+              "Artemis/Desktop/DesktopSession.swift",
+              "Limelight/Input/KeyboardSupport.m",
+              "Limelight/Input/StreamView.m",
               "ArtemisUITests/DesktopTests.swift"
             ],
             "tests": [
@@ -172,7 +188,8 @@
             "paths": [
               "ArtemisUITests/LiveHostTests.swift",
               "Artemis/Fonts/OFL.txt",
-              "ArtemisUITests/LiveMicTests.swift"
+              "ArtemisUITests/LiveMicTests.swift",
+              "ArtemisUITests/LiveKeysTests.swift"
             ],
             "tests": []
           },

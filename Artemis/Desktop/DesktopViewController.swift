@@ -67,6 +67,8 @@ final class DesktopViewController: UIViewController {
     private var momentumLink: CADisplayLink?
     private var lastMomentumTime: CFTimeInterval = 0
     private var buttonModifiers: [MouseButton: [Modifier]] = [:]
+    /// The keys down on the PC, whoever pressed them (the key row, a hardware keyboard).
+    private var keyboard = HostKeyboard()
 
     /// The floating bar's centre, as a fraction of the screen (landscape): where the user last
     /// put it (nil: never moved, top centre clear of the controller's controls). Only their drag
@@ -85,7 +87,12 @@ final class DesktopViewController: UIViewController {
     /// A hardware keyboard's V taken for a paste: its release doesn't go to the PC either.
     private var takenPasteKey: UIKeyboardHIDUsage?
 
-    @objc init(contentView: UIView, streamSize: CGSize, input: DesktopInput, title: String, localCursor: Bool) {
+    /// The stream's (StreamFrameViewController, in Objective-C, where DesktopInput isn't visible).
+    @objc convenience init(contentView: UIView, streamSize: CGSize, input: MoonlightDesktopInput, title: String, localCursor: Bool) {
+        self.init(contentView: contentView, streamSize: streamSize, input: input as DesktopInput, title: title, localCursor: localCursor)
+    }
+
+    init(contentView: UIView, streamSize: CGSize, input: DesktopInput, title: String, localCursor: Bool) {
         self.contentView = contentView
         self.streamSize = streamSize.width > 0 && streamSize.height > 0 ? streamSize : CGSize(width: 1920, height: 1080)
         self.input = input
@@ -155,10 +162,7 @@ final class DesktopViewController: UIViewController {
         keyCapture.onText = { [weak self] in self?.typed($0) }
         keyCapture.onDelete = { [weak self] in self?.sendKey(KeyCode.backspace) }
         keyCapture.onHardwareKey = { [weak self] press, down in
-            guard let self else { return false }
-            if self.pasteKeyPress(press, down: down) { return true }
-            guard self.input is MoonlightDesktopInput else { return false }
-            return KeyboardSupport.sendKeyEvent(for: press, down: down)
+            self?.hardwareKey(press, down: down) ?? false
         }
         // UIKit's paste (the edit menu, the iPad keyboard's shortcut bar): the text, unasked
         keyCapture.onPaste = { [weak self] in
@@ -453,28 +457,21 @@ final class DesktopViewController: UIViewController {
                           width: Int(streamSize.width), height: Int(streamSize.height))
     }
 
-    private func pressModifiers(_ modifiers: [Modifier]) {
-        var flags: UInt8 = 0
-        for modifier in modifiers {
-            flags |= modifier.flag
-            input.setKey(modifier.keyCode, down: true, modifiers: flags)
-        }
+    /// The key row's held modifiers down for a click (the ones not down already): those it pressed.
+    private func pressModifiers() -> [Modifier] {
+        let (events, pressed) = keyboard.pressModifiers(session.activeModifierFlags)
+        input.keys(events)
+        return pressed
     }
 
-    private func releaseModifiers(_ modifiers: [Modifier]) {
-        var flags = modifiers.reduce(UInt8(0)) { $0 | $1.flag }
-        for modifier in modifiers.reversed() {
-            flags &= ~modifier.flag
-            input.setKey(modifier.keyCode, down: false, modifiers: flags)
-        }
+    private func releaseModifiers(_ pressed: [Modifier]) {
+        input.keys(keyboard.releaseModifiers(pressed))
     }
 
     /// A button, with the key row's held modifiers around it (Ctrl+click).
     func setButton(_ button: MouseButton, down: Bool) {
         if down {
-            let modifiers = session.activeModifiers
-            buttonModifiers[button] = modifiers
-            pressModifiers(modifiers)
+            buttonModifiers[button] = pressModifiers()
             input.setButton(button.moonlight, down: true)
         } else {
             input.setButton(button.moonlight, down: false)
@@ -511,7 +508,7 @@ final class DesktopViewController: UIViewController {
     private func finishPaste(_ step: ClipboardSync.PasteStep) {
         switch step {
         case .ctrlV:
-            input.keyStroke(KeyCode.letter("v"), modifiers: Modifier.ctrl.flag, nonNormalized: false)
+            stroke(KeyCode.letter("v"), modifiers: Modifier.ctrl.flag)
             pasteLog.append(FakePC.isEnabled ? "Ctrl+V after the PC got \(FakePC.clipboardReceived.count)" : "Ctrl+V")
         case .type(let text):
             type(text, modifiers: 0)
@@ -523,7 +520,7 @@ final class DesktopViewController: UIViewController {
     }
 
     /// A hardware keyboard's key before it goes to the PC: Ctrl+V and ⌘V paste (true: taken).
-    @objc func pasteKeyPress(_ press: UIPress, down: Bool) -> Bool {
+    private func pasteKeyPress(_ press: UIPress, down: Bool) -> Bool {
         guard let key = press.key else { return false }
         if !down {
             guard takenPasteKey == key.keyCode else { return false }
@@ -550,17 +547,61 @@ final class DesktopViewController: UIViewController {
     /// Windows doesn't open Start, before the paste's Ctrl+V.
     private func releaseCommandOnPC() {
         guard input is MoonlightDesktopInput else { return }
-        let mask: UInt16 = 0xE8
-        input.setKey(mask, down: true, modifiers: Modifier.win.flag)
-        input.setKey(mask, down: false, modifiers: Modifier.win.flag)
-        input.setKey(Modifier.win.keyCode, down: false, modifiers: 0)
-        input.setKey(0x5C, down: false, modifiers: 0) // VK_RWIN
+        var events = keyboard.set(HostKeyboard.maskKey, down: true) + keyboard.set(HostKeyboard.maskKey, down: false)
+        events += keyboard.set(Modifier.win.keyCode, down: false) + keyboard.set(0x5C, down: false) // VK_RWIN
+        input.keys(events)
     }
 
     // MARK: Keys
 
+    /// A key pressed and released with these modifiers around it (the ones not down already).
+    private func stroke(_ keyCode: UInt16, modifiers: UInt8, nonNormalized: Bool = false) {
+        let (press, release) = keyboard.stroke(keyCode, modifiers: modifiers, nonNormalized: nonNormalized)
+        input.keyStroke(press: press, release: release)
+    }
+
     private func sendKey(_ keyCode: UInt16) {
-        input.keyStroke(keyCode, modifiers: session.activeModifierFlags, nonNormalized: false)
+        stroke(keyCode, modifiers: session.activeModifierFlags)
+    }
+
+    /// A hardware keyboard's key, in the order it went down and up (true: taken). Ctrl+V and ⌘V
+    /// paste first. Keys the PC has no key for go on to UIKit.
+    private func hardwareKey(_ press: UIPress, down: Bool) -> Bool {
+        if pasteKeyPress(press, down: down) { return true }
+        guard let key = press.key else { return false }
+        var extended: ObjCBool = false
+        let code = UInt16(bitPattern: KeyboardSupport.virtualKey(for: key, extended: &extended))
+        guard code != 0 else { return false }
+        var events = keyboard.set(code, down: down)
+        if extended.boolValue { events = events.map { var event = $0; event.modifiers |= 0x10; return event } } // MODIFIER_EXTENDED
+        input.keys(events)
+        updateAccessibilityValue()
+        return true
+    }
+
+    // Presses that reach the controller: from the desktop view (StreamView, the demo's picture)
+    // or anything else in the session that doesn't take them
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let handled = presses.map { hardwareKey($0, down: true) }.contains(true)
+        if !handled { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let handled = presses.map { hardwareKey($0, down: false) }.contains(true)
+        if !handled { super.pressesEnded(presses, with: event) }
+    }
+
+    // Leaving the app mid-press: the keys come up on the PC too
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let handled = presses.map { hardwareKey($0, down: false) }.contains(true)
+        if !handled { super.pressesCancelled(presses, with: event) }
+    }
+
+    /// The key row locked a modifier (down on the PC until unlocked) or unlocked it (up; a lone
+    /// Win or Alt opens nothing).
+    private func setModifierLocked(_ modifier: Modifier, _ locked: Bool) {
+        input.keys(keyboard.set(modifier.keyCode, down: locked, quietly: true))
+        updateAccessibilityValue()
     }
 
     /// Text from the iOS keyboard, with the key row's held modifiers.
@@ -582,7 +623,7 @@ final class DesktopViewController: UIViewController {
         for character in text {
             if character.isNewline {
                 flush()
-                input.keyStroke(KeyCode.enter, modifiers: modifiers, nonNormalized: false)
+                stroke(KeyCode.enter, modifiers: modifiers)
                 continue
             }
             let units = Array(String(character).utf16)
@@ -590,7 +631,7 @@ final class DesktopViewController: UIViewController {
                 let event = KeyboardSupport.translateKeyEvent(units[0], with: [])
                 if event.keycode != 0 {
                     flush()
-                    input.keyStroke(event.keycode, modifiers: modifiers | event.modifier, nonNormalized: true)
+                    stroke(event.keycode, modifiers: modifiers | event.modifier, nonNormalized: true)
                     continue
                 }
             }
@@ -714,7 +755,7 @@ final class DesktopViewController: UIViewController {
                 self?.pasteKey(typesWhenNotShared: false)
                 return
             }
-            self?.input.keyStroke(shortcut.keyCode, modifiers: shortcut.flags, nonNormalized: false)
+            self?.stroke(shortcut.keyCode, modifiers: shortcut.flags)
             self?.updateAccessibilityValue()
         }
         actions.typeClipboard = { [weak self] in
@@ -724,6 +765,7 @@ final class DesktopViewController: UIViewController {
                 self?.updateAccessibilityValue()
             }
         }
+        actions.modifierLocked = { [weak self] modifier, locked in self?.setModifierLocked(modifier, locked) }
         actions.key = { [weak self] code in
             guard let self else { return }
             self.sendKey(code)
@@ -731,11 +773,14 @@ final class DesktopViewController: UIViewController {
             self.updateAccessibilityValue()
         }
         actions.disconnect = { [weak self] in
-            self?.stopMomentum()
-            self?.interpreter.cancelled()
-            self?.setGamepad(false)
-            self?.setKeyboard(false)
-            self?.onDisconnect?()
+            guard let self else { return }
+            // Nothing stays down on the PC (a locked modifier)
+            self.input.keys(self.keyboard.releaseAll())
+            self.stopMomentum()
+            self.interpreter.cancelled()
+            self.setGamepad(false)
+            self.setKeyboard(false)
+            self.onDisconnect?()
         }
         actions.moveBar = { [weak self] translation in
             guard let self else { return }
@@ -911,10 +956,9 @@ extension DesktopViewController: TouchInterpreterDelegate {
     }
 
     func click(_ button: MouseButton) {
-        let modifiers = session.activeModifiers
-        pressModifiers(modifiers)
+        let pressed = pressModifiers()
         input.click(button.moonlight)
-        releaseModifiers(modifiers)
+        releaseModifiers(pressed)
         session.releaseLatchedModifiers()
         updateAccessibilityValue()
     }

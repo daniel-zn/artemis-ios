@@ -45,7 +45,6 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     NSTimer* interactionTimer;
     BOOL hasUserInteracted;
     
-    NSDictionary<NSString *, NSNumber *> *dictCodes;
     
     BOOL desktopControls;
 }
@@ -583,51 +582,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     }
 }
 
-- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
-    BOOL handled = NO;
-    
-    if (@available(iOS 13.4, tvOS 13.4, *)) {
-        for (UIPress* press in presses) {
-            if (self.pasteKey != nil && self.pasteKey(press, YES)) {
-                handled = YES;
-                continue;
-            }
-            // For now, we'll treated it as handled if we handle at least one of the
-            // UIPress events inside the set.
-            if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
-                // This will prevent the legacy UITextField from receiving the event
-                handled = YES;
-            }
-        }
-    }
-    
-    if (!handled) {
-        [super pressesBegan:presses withEvent:event];
-    }
-}
-
-- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
-    BOOL handled = NO;
-    
-    if (@available(iOS 13.4, tvOS 13.4, *)) {
-        for (UIPress* press in presses) {
-            if (self.pasteKey != nil && self.pasteKey(press, NO)) {
-                handled = YES;
-                continue;
-            }
-            // For now, we'll treated it as handled if we handle at least one of the
-            // UIPress events inside the set.
-            if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
-                // This will prevent the legacy UITextField from receiving the event
-                handled = YES;
-            }
-        }
-    }
-    
-    if (!handled) {
-        [super pressesEnded:presses withEvent:event];
-    }
-}
+// Hardware keyboards: their presses go on up the responder chain to DesktopViewController,
+// which sends them with the key row's keys (HostKeyboard). No key commands here: UIKit would
+// match them before the presses (Alt+Tab went out as a separate Alt press and release, letting
+// Alt up on the PC while it was still held).
 
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
     if ([self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
@@ -880,17 +838,6 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     [textField setSelectedTextRange:textRange];
 }
 
-- (void)specialCharPressed:(UIKeyCommand *)cmd {
-    struct KeyEvent event = [KeyboardSupport translateKeyEvent:0x20 withModifierFlags:[cmd modifierFlags]];
-    event.keycode = [[dictCodes valueForKey:[cmd input]] intValue];
-    [self sendLowLevelEvent:event];
-}
-
-- (void)keyPressed:(UIKeyCommand *)cmd {
-    struct KeyEvent event = [KeyboardSupport translateKeyEvent:[[cmd input] characterAtIndex:0] withModifierFlags:[cmd modifierFlags]];
-    [self sendLowLevelEvent:event];
-}
-
 - (void)sendLowLevelEvent:(struct KeyEvent)event {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
         // When we want to send a modified key (like uppercase letters) we need to send the
@@ -910,49 +857,6 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 - (BOOL)canBecomeFirstResponder {
     return YES;
-}
-
-- (NSArray<UIKeyCommand *> *)keyCommands
-{
-    NSString *charset = @"qwertyuiopasdfghjklzxcvbnm1234567890\t§[]\\'\"/.,`<>-´ç+`¡'º;ñ= ";
-    
-    NSMutableArray<UIKeyCommand *> * commands = [NSMutableArray<UIKeyCommand *> array];
-    dictCodes = [[NSDictionary alloc] initWithObjectsAndKeys: [NSNumber numberWithInt: 0x0d], @"\r", [NSNumber numberWithInt: 0x08], @"\b", [NSNumber numberWithInt: 0x1b], UIKeyInputEscape, [NSNumber numberWithInt: 0x28], UIKeyInputDownArrow, [NSNumber numberWithInt: 0x26], UIKeyInputUpArrow, [NSNumber numberWithInt: 0x25], UIKeyInputLeftArrow, [NSNumber numberWithInt: 0x27], UIKeyInputRightArrow, nil];
-    
-    [charset enumerateSubstringsInRange:NSMakeRange(0, charset.length)
-                                options:NSStringEnumerationByComposedCharacterSequences
-                             usingBlock:^(NSString *substring, NSRange substringRange, NSRange enclosingRange, BOOL *stop) {
-                                 [commands addObject:[UIKeyCommand keyCommandWithInput:substring modifierFlags:0 action:@selector(keyPressed:)]];
-                                 [commands addObject:[UIKeyCommand keyCommandWithInput:substring modifierFlags:UIKeyModifierShift action:@selector(keyPressed:)]];
-                                 [commands addObject:[UIKeyCommand keyCommandWithInput:substring modifierFlags:UIKeyModifierControl action:@selector(keyPressed:)]];
-                                 [commands addObject:[UIKeyCommand keyCommandWithInput:substring modifierFlags:UIKeyModifierAlternate action:@selector(keyPressed:)]];
-                             }];
-    
-    for (NSString *c in [dictCodes keyEnumerator]) {
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:0
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierShift
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierShift | UIKeyModifierAlternate
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierShift | UIKeyModifierControl
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierControl
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierControl | UIKeyModifierAlternate
-                                                       action:@selector(specialCharPressed:)]];
-        [commands addObject:[UIKeyCommand keyCommandWithInput:c
-                                                modifierFlags:UIKeyModifierAlternate
-                                                       action:@selector(specialCharPressed:)]];
-    }
-    
-    return commands;
 }
 
 - (void)connectedStateDidChangeWithIdentifier:(NSUUID * _Nonnull)identifier isConnected:(BOOL)isConnected {
