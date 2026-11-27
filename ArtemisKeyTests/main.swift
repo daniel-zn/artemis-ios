@@ -150,6 +150,18 @@ do {
     check("dropped ⌘ press and release: Win up with the next key", lost, ["down 0x5B +win", "down 0x4C +win", "up 0x4C +win", "up 0x5B", "down 0x43"])
 }
 
+// iOS dropped Option's press and release: ⌘ goes down without Option held, so Alt comes up first
+// (Alt+Tab, then Win+L, as the hardware keyboard pressed them)
+do {
+    var keyboard = HostKeyboard()
+    var events = keyboard.follow(held: alt) + keyboard.set(tab, down: true) + keyboard.follow(held: alt) + keyboard.set(tab, down: false)
+    events += keyboard.follow(held: 0) + keyboard.set(0x5B, down: true)
+    events += keyboard.follow(held: win) + keyboard.set(l, down: true) + keyboard.follow(held: win) + keyboard.set(l, down: false)
+    events += keyboard.follow(held: 0) + keyboard.set(0x5B, down: false)
+    check("dropped Option press and release, then ⌘L", events, ["down 0xA4 +alt", "down 0x09 +alt", "up 0x09 +alt", "up 0xA4",
+                                                                "down 0x5B +win", "down 0x4C +win", "up 0x4C +win", "up 0x5B"])
+}
+
 // Held modifiers from their own keys or the key row aren't pressed again, or let up by follow
 do {
     var keyboard = HostKeyboard()

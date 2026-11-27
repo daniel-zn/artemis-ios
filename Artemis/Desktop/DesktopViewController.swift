@@ -572,7 +572,10 @@ final class DesktopViewController: UIViewController {
         var extended: ObjCBool = false
         let code = UInt16(bitPattern: KeyboardSupport.virtualKey(for: key, extended: &extended))
         guard code != 0 else { return false }
-        var events = Modifier(keyCode: code) == nil ? keyboard.follow(held: Self.heldFlags(key.modifierFlags)) : []
+        // A modifier's own key leaves that modifier as it is here; its press and release say the rest
+        var held = Self.heldFlags(key.modifierFlags)
+        if let own = Modifier(keyCode: code) { held = held & ~own.flag | keyboard.modifiers & own.flag }
+        var events = keyboard.follow(held: held)
         var keyEvents = keyboard.set(code, down: down)
         if extended.boolValue { keyEvents = keyEvents.map { var event = $0; event.modifiers |= 0x10; return event } } // MODIFIER_EXTENDED
         events += keyEvents

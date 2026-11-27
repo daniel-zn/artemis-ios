@@ -567,9 +567,9 @@ final class DesktopTests: XCTestCase {
             XCTAssertTrue(state(desktop).status.contains("key down none"), "\(tag): \(state(desktop).status)")
             XCTAssertEqual(ctrl.value as? String ?? "", "", "\(tag): Ctrl got pressed by the swipe")
 
-            // Back, slowly this time (twice, to get all the way), starting on whichever key is just
-            // right of where Fn was
-            for _ in 0..<2 {
+            // Back, slowly this time, starting on whichever key is just right of where Fn was, until
+            // it's all the way back (how far the quick swipe's momentum carried the row varies)
+            for _ in 0..<4 where settledFrame(fn).minX < fnFrame.minX - 0.5 {
                 XCTAssertTrue(MultiTouch.timed([(CGPoint(x: fnFrame.maxX + 50, y: fnFrame.midY), CGVector(dx: 240, dy: 0), 0, 0.9, 0)], testCase: self))
             }
             XCTAssertEqual(settledFrame(fn), fnFrame, "\(tag): Fn isn't back at the start of the row")
