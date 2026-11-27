@@ -7,7 +7,7 @@
 # app actions (ComputerTests), a controller as the mouse (ControllerTests), the on-screen controller
 # and the connected screen's layout (OnScreenGamepadTests), the microphone (MicrophoneTests), the shared clipboard (ClipboardTests), and the app icon on the home screen.
 #
-#   SIM=<udid> Scripts/ui-tests.sh            (or the booted Simulator)
+#   SIM=<udid> Scripts/ui-tests.sh            (else the turn's leased MERCURIUS_SIM, else the booted one)
 #   APPEARANCES="dark" Scripts/ui-tests.sh    one appearance only
 #   ONLY=testStreamStartsAndReturns Scripts/ui-tests.sh
 #   ONLY=HomeScreenIconTests Scripts/ui-tests.sh   the app icon on the home screen
@@ -26,7 +26,8 @@
 # Screenshots: build/ui-tests/shots/<appearance>-<orientation>-<text size>-<n>-<screen>.png.
 # Logs: build/ui-tests/<appearance>.log. Exit code: the first failing xcodebuild's.
 set -euo pipefail
-# The "Artemis Build" Simulator belongs to the sim-artemis line: a run outside its turn (by hand)
+# The Simulator comes with a sim-artemis turn: the gateway leases it and sets MERCURIUS_SIM (its
+# UDID; mercurius-agent docs/RESOURCES.md "The shared Simulators"). A run outside its turn (by hand)
 # takes the turn first, so it never shares the Simulator with integrate's ui check or another run.
 # Inside the turn (integrate's check, `turn run sim-artemis`), MERCURIUS_TURNS names it already.
 if [[ ",${MERCURIUS_TURNS:-}," != *",sim-artemis,"* ]] && command -v mercurius-agent >/dev/null; then
@@ -47,7 +48,7 @@ if [[ -n "${UI_TESTS:-}" ]]; then
   done
 fi
 
-SIM="${SIM:-$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)}"
+SIM="${SIM:-${MERCURIUS_SIM:-$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)}}"
 [[ -n "$SIM" ]] || { echo "no booted Simulator (set SIM=<udid>)" >&2; exit 2; }
 OUT="$PWD/build/ui-tests"
 DD="${DERIVED_DATA:-$OUT/dd}"
