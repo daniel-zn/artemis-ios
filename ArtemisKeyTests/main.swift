@@ -132,6 +132,34 @@ do {
     check("right Alt held: a stroke with Alt presses no second Alt", stroke.press, ["down 0x43 +alt"])
 }
 
+// iOS dropped Option's own press: Tab arrives with Option held, Alt goes down first and stays
+// through the next Tab; it comes up with Option's release, or with a key that has it no longer held
+do {
+    var keyboard = HostKeyboard()
+    var events = keyboard.follow(held: alt) + keyboard.set(tab, down: true) + keyboard.set(tab, down: false)
+    events += keyboard.follow(held: alt) + keyboard.set(tab, down: true) + keyboard.set(tab, down: false)
+    events += keyboard.set(0xA4, down: false)
+    events += keyboard.follow(held: 0) + keyboard.set(c, down: true)
+    check("dropped Option press, Tab ×2, Option up", events, ["down 0xA4 +alt",
+                                                              "down 0x09 +alt", "up 0x09 +alt",
+                                                              "down 0x09 +alt", "up 0x09 +alt",
+                                                              "up 0xA4", "down 0x43"])
+    var other = HostKeyboard()
+    var lost = other.follow(held: win) + other.set(l, down: true) + other.set(l, down: false)
+    lost += other.follow(held: 0) + other.set(c, down: true)
+    check("dropped ⌘ press and release: Win up with the next key", lost, ["down 0x5B +win", "down 0x4C +win", "up 0x4C +win", "up 0x5B", "down 0x43"])
+}
+
+// Held modifiers from their own keys or the key row aren't pressed again, or let up by follow
+do {
+    var keyboard = HostKeyboard()
+    _ = keyboard.set(0xA5, down: true)
+    _ = keyboard.pressModifiers(ctrl)
+    check("follow: Right Alt and locked Ctrl already down", keyboard.follow(held: alt | ctrl), [])
+    check("follow: never lets up what it didn't press", keyboard.follow(held: 0), [])
+    check("follow: both still down", keyboard.down == [0xA5, 0xA2], "\(keyboard.down)")
+}
+
 // The session ends with keys down: they come up, last pressed first
 do {
     var keyboard = HostKeyboard()

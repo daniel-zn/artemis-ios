@@ -572,11 +572,23 @@ final class DesktopViewController: UIViewController {
         var extended: ObjCBool = false
         let code = UInt16(bitPattern: KeyboardSupport.virtualKey(for: key, extended: &extended))
         guard code != 0 else { return false }
-        var events = keyboard.set(code, down: down)
-        if extended.boolValue { events = events.map { var event = $0; event.modifiers |= 0x10; return event } } // MODIFIER_EXTENDED
+        var events = Modifier(keyCode: code) == nil ? keyboard.follow(held: Self.heldFlags(key.modifierFlags)) : []
+        var keyEvents = keyboard.set(code, down: down)
+        if extended.boolValue { keyEvents = keyEvents.map { var event = $0; event.modifiers |= 0x10; return event } } // MODIFIER_EXTENDED
+        events += keyEvents
         input.keys(events)
         updateAccessibilityValue()
         return true
+    }
+
+    /// A hardware keyboard's held modifiers as Moonlight's flags (⌘ is the Windows key).
+    private static func heldFlags(_ flags: UIKeyModifierFlags) -> UInt8 {
+        var held: UInt8 = 0
+        if flags.contains(.control) { held |= Modifier.ctrl.flag }
+        if flags.contains(.shift) { held |= Modifier.shift.flag }
+        if flags.contains(.alternate) { held |= Modifier.alt.flag }
+        if flags.contains(.command) { held |= Modifier.win.flag }
+        return held
     }
 
     // Presses that reach the controller: from the desktop view (StreamView, the demo's picture)

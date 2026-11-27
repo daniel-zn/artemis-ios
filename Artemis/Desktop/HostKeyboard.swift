@@ -89,6 +89,8 @@ struct HostKeyboard {
     private(set) var down: [UInt16] = []
     /// A key went down since this modifier did (its release then opens nothing).
     private var used: Set<UInt16> = []
+    /// Modifiers put down by follow(held:), not by their own key.
+    private var followed: [Modifier] = []
 
     /// The modifier flags of the keys down now.
     var modifiers: UInt8 {
@@ -144,6 +146,24 @@ struct HostKeyboard {
         let press = pressEvents + set(keyCode, down: true).map(mark)
         let release = set(keyCode, down: false).map(mark) + releaseModifiers(pressed)
         return (press, release)
+    }
+
+    /// A hardware key's held modifiers (UIKey.modifierFlags) before the key goes out. iOS now and
+    /// then drops a modifier's own press (the first ⌥Tab of a session came as a bare Tab): one
+    /// held but not down here goes down first, and comes up once a key arrives without it held
+    /// (or with its own release). Modifiers down already, from the key row or their own key, stay.
+    mutating func follow(held: UInt8) -> [HostKeyEvent] {
+        var events: [HostKeyEvent] = []
+        for modifier in followed.reversed() where held & modifier.flag == 0 && isDown(modifier.keyCode) {
+            events += set(modifier.keyCode, down: false)
+        }
+        let still = down
+        followed.removeAll { held & $0.flag == 0 || !still.contains($0.keyCode) }
+        for modifier in Modifier.pressOrder where held & modifier.flag != 0 && modifiers & modifier.flag == 0 {
+            events += set(modifier.keyCode, down: true)
+            followed.append(modifier)
+        }
+        return events
     }
 
     /// Everything down comes up (the session ends): last pressed first.
