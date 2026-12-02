@@ -36,6 +36,10 @@ DESTINATION=upload
 [[ "${1:-}" == "--validate-only" ]] && DESTINATION=export
 
 BUNDLE=com.danielzn.artemis
+if [[ "$DESTINATION" == upload ]]; then
+  ASC="${ASC_TOOL:-$(command -v asc.py 2>/dev/null || true)}"
+  [[ -x "$ASC" ]] && "$ASC" "$BUNDLE" check-version Moonlight.xcodeproj/project.pbxproj
+fi
 BUILD=$(git rev-list --count HEAD)
 OUT=build/testflight
 rm -rf "$OUT" && mkdir -p "$OUT"
