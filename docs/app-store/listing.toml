@@ -1,0 +1,67 @@
+# Artemis: App Store listing (en-US), kept current for each version.
+# App Store Connect app 6823393910, SKU artemis-ios.
+# Age rating 4+ (none apply). App Privacy: Data Not Collected.
+
+bundle_id = "com.danielzn.artemis"
+version = "1.0.1"
+profile = "Artemis App Store"
+name = "Artemis Remote Desktop"
+subtitle = "Your own PC on your iPhone"
+primary_category = "PRODUCTIVITY"
+price = "free"
+release = "AFTER_APPROVAL"
+content_rights = "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+uses_non_exempt_encryption = false
+# Not on sale in China mainland or the 27 EU states.
+excluded_territories = [
+  "CHN",
+  "AUT", "BEL", "BGR", "HRV", "CYP", "CZE", "DNK", "EST", "FIN", "FRA", "DEU",
+  "GRC", "HUN", "IRL", "ITA", "LVA", "LTU", "LUX", "MLT", "NLD", "POL", "PRT",
+  "ROU", "SVK", "SVN", "ESP", "SWE",
+]
+support_url = "https://danielzn.com/projects/artemis/support/"
+marketing_url = "https://danielzn.com/projects/artemis/"
+privacy_policy_url = "https://danielzn.com/projects/artemis/privacy/"
+keywords = "remote desktop,PC,Windows,stream,game streaming,trackpad,controller,mouse,keyboard,wake on lan,host"
+promotional_text = "Stream your own PC's desktop, apps and games to your iPhone, with a laptop-style trackpad, a keyboard bar, game controllers and your microphone."
+whats_new = "Keyboard shortcuts are more reliable: Alt+Tab keeps the Windows app switcher open, Win+L locks your PC, and modifier keys no longer get stuck."
+description = """
+Artemis puts your own PC on your iPhone. It streams the screen and sound of a computer running Apollo or Sunshine (free host apps for Windows and more) on your network, and sends your touches, typing and controller back.
+
+USE YOUR DESKTOP
+• A trackpad like a laptop's: move the pointer with one finger, tap to click, two fingers to right-click and scroll, pinch to zoom.
+• Or Direct mode: tap where things are.
+• A control bar with the keyboard, shortcuts like Copy, Paste, Switch Apps and Task Manager, and Disconnect. Fold it into a small button you can drag anywhere.
+• Upright or in landscape, sharp and smooth at your iPhone's resolution and frame rate.
+
+PLAY AND TALK
+• Xbox, PlayStation and MFi controllers work as gamepads on the PC.
+• An on-screen controller when you don't have one with you.
+• A controller can also drive the mouse.
+• Your microphone reaches the PC (with Apollo), for calls and voice chat.
+
+FIND AND WAKE YOUR PCs
+• PCs on your network show up by themselves; pair once with a PIN.
+• Tap a sleeping PC to wake it.
+• Open an app on the PC straight from its list.
+
+NO PC AT HAND?
+On the empty Computers screen, tap Try the Demo to look around with sample PCs.
+
+PRIVATE
+Artemis talks to your own PCs, plus Moonlight's public servers for finding PCs and testing your network. No accounts, ads or tracking.
+
+Artemis is free and open source under the GNU GPL, based on Moonlight. It isn't affiliated with the Moonlight, Apollo or Sunshine projects. Artemis streams only computers you own or are allowed to use; it doesn't include any games or apps.
+"""
+
+[review]
+demo_account_required = false
+notes = """
+Artemis is a remote desktop client for the user's own computer (guideline 4.2.7): it streams a PC that the user owns and has set up with the free host software Apollo or Sunshine, on the user's own network, and sends touch, keyboard, controller and microphone input back to it. It does not stream from any server of ours, does not offer games or apps for sale, and has no account or sign-in. The user installs and pairs the host themselves (a PIN shown in the app is entered on the PC). The host's screen is shown as-is; the app has no store, catalogue or browser of its own.
+
+To try it without a PC: on first launch, allow or deny Local Network (either works). With no PCs on the network, the Computers screen says "Looking for computers…" and has a "Try the Demo" button under "Add PC Manually". Tap it: three sample PCs appear (nothing is sent over the network). Tap WORKSTATION to see its apps, then Desktop to open a sample desktop picture with the control bar: drag on the screen to move the pointer, tap the keyboard button to type, the controller button for the on-screen controller, and the X (Disconnect) to go back. Settings (gear) has every option. "Exit Demo" at the bottom of the Computers screen leaves the demo.
+
+The microphone is used only when the user turns it on in Settings > Audio & Microphone, to send their voice to their own PC during a session. Bluetooth is used only for Citrix X1 mice.
+
+Artemis is open source under the GNU GPLv3, based on Moonlight (Settings > General shows the license notice and a link to the source code).
+"""
