@@ -7,5 +7,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-xcrun swiftc -O -o "$out/key-tests" Artemis/Desktop/HostKeyboard.swift ArtemisKeyTests/*.swift
+xcrun swiftc -Onone -o "$out/key-tests" Artemis/Desktop/HostKeyboard.swift ArtemisKeyTests/*.swift
 "$out/key-tests"

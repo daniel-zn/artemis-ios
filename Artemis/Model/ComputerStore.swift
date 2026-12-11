@@ -158,28 +158,35 @@ final class ComputerStore {
         if hosts.count == 1, let only = hosts.keys.first {
             open(only, userInitiated: false)
         }
-        beginForegroundRefresh()
+        beginForegroundRefresh(refreshSelectedHost: false)
     }
 
+    private var foregroundActive = false
+
     private func returnedToForeground() {
+        let wasInBackground = inBackground
         inBackground = false
         extendWakeDeadlines()
-        beginForegroundRefresh()
+        if wasInBackground || !foregroundActive {
+            beginForegroundRefresh()
+        }
     }
 
     private func enteredBackground() {
         inBackground = true
+        foregroundActive = false
         discovery?.stopDiscovery()
     }
 
-    private func beginForegroundRefresh() {
+    private func beginForegroundRefresh(refreshSelectedHost: Bool = true) {
         guard !inBackground, !isStreaming, !isDemo else { return }
+        foregroundActive = true
         // Reset state first so we can rediscover hosts that were deleted before
         discovery?.resetDiscoveryState()
         discovery?.startDiscovery()
 
         // Refresh the app list when a paired host is open
-        if let id = selectedHostID, let host = hosts[id], Self.isPaired(host) {
+        if refreshSelectedHost, let id = selectedHostID, let host = hosts[id], Self.isPaired(host) {
             open(id, userInitiated: false)
         }
     }
@@ -354,11 +361,26 @@ final class ComputerStore {
         let attempt = userInitiated ? beginConnecting(host, id: id) : track(ConnectAttempt(hostID: id))
         let discovery = self.discovery
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            // Wait for the PC's status to be known
-            var waited = 0
-            while host.state == .unknown && waited < 20 && !attempt.isCancelled {
-                sleep(1)
-                waited += 1
+            // Wait for the PC's status to be known (event-driven instead of 1s polling sleep)
+            if host.state == .unknown && !attempt.isCancelled {
+                let sema = DispatchSemaphore(value: 0)
+                let center = NotificationCenter.default
+                let hostObs = center.addObserver(forName: .artemisHostUpdated, object: nil, queue: nil) { _ in
+                    sema.signal()
+                }
+                let cancelObs = center.addObserver(forName: .artemisConnectingCancelled, object: nil, queue: nil) { _ in
+                    sema.signal()
+                }
+                defer {
+                    center.removeObserver(hostObs)
+                    center.removeObserver(cancelObs)
+                }
+                let deadline = Date().addingTimeInterval(20)
+                while host.state == .unknown && !attempt.isCancelled {
+                    let remaining = deadline.timeIntervalSinceNow
+                    if remaining <= 0 { break }
+                    _ = sema.wait(timeout: .now() + min(remaining, 1.0))
+                }
             }
             if attempt.isCancelled { return }
             if host.state != .online {
@@ -486,7 +508,7 @@ final class ComputerStore {
         }
         // Connect to the PC's "Connect Automatically" app, unless another one is active
         guard autoLaunch, let appID = directLaunch[id] else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             // Still on this PC with nothing else going on, and the app still there
             guard let self, self.selectedHostID == id, !self.isStreaming, self.busyMessage == nil,
                   self.pairing == nil, self.alert == nil,

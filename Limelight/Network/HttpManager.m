@@ -31,6 +31,30 @@
     
     TemporaryHost *_host; // May be nil
     NSString* _baseHTTPSURL;
+    NSURLSession* _urlSession;
+    NSArray* _sessionProtocolClasses;
+}
+
+- (void)dealloc {
+    [_urlSession invalidateAndCancel];
+}
+
+- (NSURLSession*)sharedSession {
+    @synchronized(self) {
+        if (_urlSession != nil && _sessionProtocolClasses != testProtocolClasses) {
+            [_urlSession invalidateAndCancel];
+            _urlSession = nil;
+        }
+        if (_urlSession == nil) {
+            NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+            if (testProtocolClasses) {
+                configuration.protocolClasses = testProtocolClasses;
+            }
+            _sessionProtocolClasses = testProtocolClasses;
+            _urlSession = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
+        }
+        return _urlSession;
+    }
 }
 
 + (NSData*) fixXmlVersion:(NSData*) xmlData {
@@ -86,7 +110,7 @@
         else {
             // Query the host to retrieve the HTTPS port
             ServerInfoResponse* serverInfoResponse = [[ServerInfoResponse alloc] init];
-            [self executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResponse withUrlRequest:[self newHttpServerInfoRequest:false]]];
+            [self executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResponse withUrlRequest:[self newHttpServerInfoRequest:fastFail]]];
             TemporaryHost* dummyHost = [[TemporaryHost alloc] init];
             if (![serverInfoResponse isStatusOk]) {
                 return NO;
@@ -127,11 +151,7 @@ static NSArray* testProtocolClasses;
     __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
     
     Log(LOG_D, @"Making Request: %@", request);
-    NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    if (testProtocolClasses) {
-        configuration.protocolClasses = testProtocolClasses;
-    }
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
+    NSURLSession* urlSession = [self sharedSession];
     [[urlSession dataTaskWithRequest:request.request completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable error) {
         
         if (error != NULL) {
@@ -142,9 +162,15 @@ static NSArray* testProtocolClasses;
             Log(LOG_D, @"Received response: %@", response);
 
             if (data != NULL) {
-                Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-                if ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] != nil) {
-                    requestResp = [HttpManager fixXmlVersion:data];
+                // Only XML responses need UTF-16 -> UTF-8 header fixup; skip binary payloads (e.g. PNG box art)
+                if (data.length > 0 && ((const uint8_t*)data.bytes)[0] == '<') {
+                    NSString* xmlText = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                    if (xmlText != nil) {
+                        Log(LOG_D, @"\n\nReceived data: %@\n\n", xmlText);
+                        requestResp = [HttpManager fixXmlVersion:data];
+                    } else {
+                        requestResp = data;
+                    }
                 } else {
                     requestResp = data;
                 }
@@ -155,7 +181,6 @@ static NSArray* testProtocolClasses;
     }] resume];
     
     dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
-    [urlSession invalidateAndCancel];
     
     if (!respError && request.response) {
         [request.response populateWithData:requestResp];
@@ -216,11 +241,7 @@ static NSArray* testProtocolClasses;
     __block NSData* data = nil;
     __block NSInteger status = -1;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    if (testProtocolClasses) {
-        configuration.protocolClasses = testProtocolClasses;
-    }
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
+    NSURLSession* urlSession = [self sharedSession];
     [[urlSession dataTaskWithRequest:request completionHandler:^(NSData* responseData, NSURLResponse* response, NSError* error) {
         if (error == nil && [response isKindOfClass:[NSHTTPURLResponse class]]) {
             status = ((NSHTTPURLResponse*)response).statusCode;
@@ -229,7 +250,6 @@ static NSArray* testProtocolClasses;
         dispatch_semaphore_signal(done);
     }] resume];
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-    [urlSession invalidateAndCancel];
 
     if (responseBody != NULL) {
         *responseBody = data;
@@ -443,14 +463,32 @@ static NSArray* testProtocolClasses;
         completionHandler(NSURLSessionAuthChallengeUseCredential,
                           [NSURLCredential credentialForTrust: challenge.protectionSpace.serverTrust]);
     }
-    // Respond to client certificate challenge with our certificate
+    // Respond to client certificate challenge with our cached certificate
     else if ([challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodClientCertificate])
     {
-        SecIdentityRef identity = [self getClientCertificate];
-        NSArray* certArray = [self getCertificate:identity];
-        NSURLCredential* newCredential = [NSURLCredential credentialWithIdentity:identity certificates:certArray persistence:NSURLCredentialPersistencePermanent];
-        CFRelease(identity);
-        completionHandler(NSURLSessionAuthChallengeUseCredential, newCredential);
+        NSURLCredential* credential = nil;
+        @synchronized([HttpManager class]) {
+            static NSData* cachedP12 = nil;
+            static NSURLCredential* cachedCredential = nil;
+            NSData* p12Data = [CryptoManager readP12FromFile];
+            if (cachedCredential != nil && p12Data != nil && [p12Data isEqualToData:cachedP12]) {
+                credential = cachedCredential;
+            } else {
+                SecIdentityRef identity = [self getClientCertificate];
+                if (identity != nil) {
+                    NSArray* certArray = [self getCertificate:identity];
+                    credential = [NSURLCredential credentialWithIdentity:identity certificates:certArray persistence:NSURLCredentialPersistencePermanent];
+                    CFRelease(identity);
+                    cachedP12 = [p12Data copy];
+                    cachedCredential = credential;
+                }
+            }
+        }
+        if (credential != nil) {
+            completionHandler(NSURLSessionAuthChallengeUseCredential, credential);
+        } else {
+            completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
+        }
     }
     else
     {

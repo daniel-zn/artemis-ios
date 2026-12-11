@@ -12,8 +12,14 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 SCHEME=$1 DD=$2 LOG=$3 LIMIT=${4:-600}
+RESOLVED="Moonlight.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+STATE="$DD/SourcePackages/workspace-state.json"
+if [[ -s "$STATE" && -s "$RESOLVED" && "$STATE" -nt "$RESOLVED" ]]; then
+  echo "Swift packages already resolved in $DD" > "$LOG"
+  exit 0
+fi
 xcodebuild -resolvePackageDependencies -project Moonlight.xcodeproj -scheme "$SCHEME" -scmProvider system \
-  -packageAuthorizationProvider netrc -derivedDataPath "$DD" > "$LOG" 2>&1 &
+  -onlyUsePackageVersionsFromResolvedFile -packageAuthorizationProvider netrc -derivedDataPath "$DD" > "$LOG" 2>&1 &
 pid=$!
 for ((i = 0; i < LIMIT; i++)); do
   kill -0 "$pid" 2>/dev/null || break

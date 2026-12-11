@@ -7,5 +7,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-xcrun swiftc -O -o "$out/clipboard-tests" Artemis/Clipboard/ClipboardSyncState.swift Artemis/Clipboard/ClipboardSync.swift ArtemisClipboardTests/*.swift
+xcrun swiftc -Onone -o "$out/clipboard-tests" Artemis/Clipboard/ClipboardSyncState.swift Artemis/Clipboard/ClipboardSync.swift ArtemisClipboardTests/*.swift
 "$out/clipboard-tests"

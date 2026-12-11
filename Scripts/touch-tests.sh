@@ -7,5 +7,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-xcrun swiftc -O -o "$out/touch-tests" Artemis/Desktop/TouchInterpreter.swift ArtemisTouchTests/*.swift
+xcrun swiftc -Onone -o "$out/touch-tests" Artemis/Desktop/TouchInterpreter.swift ArtemisTouchTests/*.swift
 "$out/touch-tests"

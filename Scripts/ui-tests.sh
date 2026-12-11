@@ -63,6 +63,7 @@ xcrun simctl terminate "$SIM" com.apple.mobilesafari 2>/dev/null || true
 # Packages first, with a time limit (Scripts/resolve-packages.sh says why: a hang fails in minutes).
 Scripts/resolve-packages.sh ArtemisUITests "$DD" "$OUT/resolve.log" || exit 1
 xcodebuild build-for-testing -project Moonlight.xcodeproj -scheme ArtemisUITests -scmProvider system -packageAuthorizationProvider netrc \
+  -onlyUsePackageVersionsFromResolvedFile \
   -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath "$DD" > "$OUT/build.log" 2>&1 \
   || {
     grep -E "error:|failed with a nonzero exit code" "$OUT/build.log" | head -20
