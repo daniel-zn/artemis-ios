@@ -114,6 +114,7 @@ for (label, axis) in axes {
 }
 
 runGestureTests()
+runTouchPropertyTests()
 
 print(failures == 0 ? "\nall \(count) checks passed" : "\n\(failures) of \(count) checks failed")
 exit(failures == 0 ? 0 : 1)

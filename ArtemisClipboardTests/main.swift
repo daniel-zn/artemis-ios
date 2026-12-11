@@ -308,5 +308,7 @@ do {
     pump { ended }
 }
 
+runClipboardPropertyTests()
+
 print("\(count - failures)/\(count) passed")
 exit(failures == 0 ? 0 : 1)

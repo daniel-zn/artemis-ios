@@ -181,5 +181,7 @@ do {
     check("release all: nothing down", keyboard.down.isEmpty, "\(keyboard.down)")
 }
 
+runKeyPropertyTests()
+
 print("\(count - failures)/\(count) passed")
 exit(failures == 0 ? 0 : 1)

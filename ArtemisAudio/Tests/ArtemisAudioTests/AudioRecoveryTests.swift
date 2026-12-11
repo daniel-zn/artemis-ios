@@ -23,9 +23,9 @@ final class AudioRecoveryTests: XCTestCase {
         XCTAssertEqual(r.configurationChanged(engineGeneration: g, at: at(5)), .none, "rebuilt during an interruption")
         XCTAssertEqual(r.startFailed(at: at(6)), .none, "a retry while interrupted")
         XCTAssertEqual(r.interruptionEnded(), .restoreSessionAndRebuild)
-        // That rebuild fails too: retried, not given up
+        // That rebuild fails too: retried with session restoration, not given up
         guard case .retry(_, let token) = r.startFailed(at: at(7)) else { return XCTFail("no retry") }
-        XCTAssertEqual(r.retryFired(token: token), .rebuild)
+        XCTAssertEqual(r.retryFired(token: token), .restoreSessionAndRebuild)
         _ = r.started(at: at(9))
         XCTAssertTrue(r.running)
     }

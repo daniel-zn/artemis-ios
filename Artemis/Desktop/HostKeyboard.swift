@@ -120,6 +120,9 @@ struct HostKeyboard {
             }
             down.removeAll { $0 == keyCode }
             used.remove(keyCode)
+            if let modifier, !down.contains(modifier.keyCode) {
+                followed.removeAll { $0 == modifier }
+            }
             events.append(HostKeyEvent(keyCode: keyCode, down: false, modifiers: modifiers))
         }
         return events

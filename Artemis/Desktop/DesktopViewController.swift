@@ -73,8 +73,7 @@ final class DesktopViewController: UIViewController {
     /// The floating bar's centre, as a fraction of the screen (landscape): where the user last
     /// put it (nil: never moved, top centre clear of the controller's controls). Only their drag
     /// moves it (not the controller coming or going).
-    private var barCenter: CGPoint?
-    private var barDragStart: CGPoint?
+    private var barLayout: FloatingBarLayout
 
     /// Called when the demo's recorded input or the view's state changes (UI tests).
     var recordedEvents: (() -> [String])?
@@ -100,7 +99,8 @@ final class DesktopViewController: UIViewController {
         let pointer = PointerSettings.load()
         session = DesktopSession(title: title, mode: absolute ? .direct : .trackpad, barExpanded: pointer.showControlBar)
         // Empty: never moved (the UI tests start each session with it so)
-        barCenter = UserDefaults.standard.string(forKey: "ArtemisBarCenter").flatMap { $0.isEmpty ? nil : NSCoder.cgPoint(for: $0) }
+        let savedBarCenter = UserDefaults.standard.string(forKey: "ArtemisBarCenter").flatMap { $0.isEmpty ? nil : NSCoder.cgPoint(for: $0) }
+        barLayout = FloatingBarLayout(center: savedBarCenter)
         self.localCursor = localCursor ? UIImageView(image: DesktopViewController.cursorImage) : nil
         super.init(nibName: nil, bundle: nil)
     }
@@ -290,7 +290,7 @@ final class DesktopViewController: UIViewController {
             let top = max(insets.top, 10), bottom = max(insets.bottom, 10)
             let area = CGRect(x: left, y: top, width: bounds.width - left - right, height: bounds.height - top - bottom)
             gamepad.layout(area: area, overDesktop: true, scale: padSize, opacity: AppPreferences.onScreenGamepadOpacity)
-            let wanted = barCenter ?? PadLayout.barCenter(area: area, bounds: bounds.size, barSize: barSize, scale: padSize)
+            let wanted = barLayout.wantedCenter { PadLayout.barCenter(area: area, bounds: bounds.size, barSize: barSize, scale: padSize) }
             let orientation = view.window?.windowScene?.effectiveGeometry.interfaceOrientation
             let housing: CGRectEdge? = insets.left < 1 && insets.right < 1 ? nil
                 : orientation == .landscapeRight ? .minXEdge : orientation == .landscapeLeft ? .maxXEdge : nil
@@ -338,25 +338,18 @@ final class DesktopViewController: UIViewController {
 
     /// The floating bar's margin from the screen's edges (landscape): a capsule or the round
     /// folded bar this far in stays clear of the screen's rounded corners.
-    static let barEdgeMargin: CGFloat = 12
+    static let barEdgeMargin: CGFloat = FloatingBarLayout.edgeMargin
     /// Half the height beside the camera (the Dynamic Island or the notch) that the bar keeps
     /// out of, from the middle of that side.
-    static let housingHalfHeight: CGFloat = 124
+    static let housingHalfHeight: CGFloat = FloatingBarLayout.housingHalfHeight
 
     /// Where the floating bar's centre goes for a wanted one: anywhere on the screen up to its
     /// edges (less `barEdgeMargin`), except beside the camera (`housing`: the side it's on in
     /// landscape), where the bar stays inside the safe area.
     static func barCenter(_ wanted: CGPoint, barSize: CGSize, bounds: CGSize, insets: UIEdgeInsets, housing: CGRectEdge?) -> CGPoint {
-        let half = CGSize(width: barSize.width / 2, height: barSize.height / 2)
-        let minY = barEdgeMargin + half.height, maxY = bounds.height - barEdgeMargin - half.height
-        let y = min(max(wanted.y, minY), max(minY, maxY))
-        let besideHousing = abs(y - bounds.height / 2) < half.height + housingHalfHeight
-        let left = housing == .minXEdge && besideHousing ? max(insets.left, barEdgeMargin) : barEdgeMargin
-        let right = housing == .maxXEdge && besideHousing ? max(insets.right, barEdgeMargin) : barEdgeMargin
-        let minX = left + half.width, maxX = bounds.width - right - half.width
-        // Too wide to fit (never in practice): centred between the limits
-        let x = minX <= maxX ? min(max(wanted.x, minX), maxX) : (minX + maxX) / 2
-        return CGPoint(x: x, y: y)
+        let edge: BarHousingEdge? = housing == .minXEdge ? .minX : housing == .maxXEdge ? .maxX : nil
+        return FloatingBarLayout.clampedCenter(wanted, barSize: barSize, bounds: bounds,
+                                               leftInset: insets.left, rightInset: insets.right, housing: edge)
     }
 
     /// A mouse moved the pointer (StreamView): the trackpad continues from there.
@@ -801,21 +794,16 @@ final class DesktopViewController: UIViewController {
             guard let self else { return }
             let bounds = self.view.bounds
             let bar = self.barPlacement.frame
-            let start = self.barDragStart ?? CGPoint(x: bar.midX / bounds.width, y: bar.midY / bounds.height)
-            self.barDragStart = start
-            let center = CGPoint(x: start.x + translation.width / bounds.width, y: start.y + translation.height / bounds.height)
-            self.barCenter = center
+            self.barLayout.move(translation: translation, currentMid: CGPoint(x: bar.midX, y: bar.midY), bounds: bounds.size)
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }
         actions.endMoveBar = { [weak self] in
             guard let self else { return }
-            self.barDragStart = nil
             // Remember where it ended up (clamped inside the screen)
             let bounds = self.view.bounds
             let bar = self.barPlacement.frame
-            let center = CGPoint(x: bar.midX / bounds.width, y: bar.midY / bounds.height)
-            self.barCenter = center
+            let center = self.barLayout.endMove(clampedMid: CGPoint(x: bar.midX, y: bar.midY), bounds: bounds.size)
             UserDefaults.standard.set(NSCoder.string(for: center), forKey: "ArtemisBarCenter")
             self.updateAccessibilityValue()
         }

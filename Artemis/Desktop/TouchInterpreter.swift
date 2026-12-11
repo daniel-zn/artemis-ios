@@ -186,6 +186,10 @@ final class TouchInterpreter {
         default:
             if fingers.count > 3 && !dragging {
                 cancelTimers()
+                if tapThenTouch {
+                    flushPendingRelease()
+                    tapThenTouch = false
+                }
                 phase = .ignored
             }
         }
@@ -596,6 +600,10 @@ final class TouchInterpreter {
     private func beginThree() {
         longPressTimer?.cancel()
         longPressTimer = nil
+        if tapThenTouch {
+            flushPendingRelease()
+            tapThenTouch = false
+        }
         phase = .three
         threeMoved = false
         threeStartCentroid = threeCentroid()

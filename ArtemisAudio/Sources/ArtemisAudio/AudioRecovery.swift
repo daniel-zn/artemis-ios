@@ -114,6 +114,7 @@ struct AudioRecovery {
     mutating func interruptionEnded() -> Action {
         guard wanted, interrupted else { return .none }
         interrupted = false
+        sessionInvalid = true
         return .restoreSessionAndRebuild
     }
 
