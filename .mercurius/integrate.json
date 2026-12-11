@@ -200,7 +200,8 @@
               "ArtemisUITests/LiveHostTests.swift",
               "Artemis/Fonts/OFL.txt",
               "ArtemisUITests/LiveMicTests.swift",
-              "ArtemisUITests/LiveKeysTests.swift"
+              "ArtemisUITests/LiveKeysTests.swift",
+              "ArtemisUITests/LiveSoundTests.swift"
             ],
             "tests": []
           },

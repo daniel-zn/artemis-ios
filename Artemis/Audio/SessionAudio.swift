@@ -72,6 +72,12 @@ final class SessionAudio: NSObject, @unchecked Sendable {
     /// The PC's audio, interleaved, from the decoder to the render thread (0.5 s at most).
     private let gameRing = AudioRing<Int16>(capacity: 48000)
     private let gameChannels = Atomic<Int>(2)
+    /// The PC's sound this session, in frames: arrived from the decoder, dropped (too much
+    /// waiting), taken by the speaker; and the loudest sample that arrived.
+    private let soundArrived = Atomic<Int>(0)
+    private let soundDropped = Atomic<Int>(0)
+    private let soundPlayed = Atomic<Int>(0)
+    private let soundPeak = Atomic<Int>(0)
     /// The microphone, one channel at its own rate, from the render thread to the encoder.
     private let captureRing = AudioRing<Float>(capacity: 96000)
     private let captureSignal = DispatchSemaphore(value: 0)
@@ -108,6 +114,10 @@ final class SessionAudio: NSObject, @unchecked Sendable {
             playback = (Double(sampleRate), Int(channels))
             gameChannels.store(Int(channels), ordering: .releasing)
             gameRing.clear()
+            soundArrived.store(0, ordering: .relaxed)
+            soundDropped.store(0, ordering: .relaxed)
+            soundPlayed.store(0, ordering: .relaxed)
+            soundPeak.store(0, ordering: .relaxed)
             recovery.setWanted(true)
             return startEngine()
         }
@@ -116,12 +126,29 @@ final class SessionAudio: NSObject, @unchecked Sendable {
     /// ArDecodeAndPlaySample: decoded samples, interleaved. Dropped when 40 ms are waiting already.
     @objc func play(_ samples: UnsafePointer<Int16>, frames: Int32) {
         let channels = gameChannels.load(ordering: .acquiring)
-        guard gameRing.count < 48 * 40 * channels else { return }
-        gameRing.write(UnsafeBufferPointer(start: samples, count: Int(frames) * channels))
+        let buffer = UnsafeBufferPointer(start: samples, count: Int(frames) * channels)
+        soundArrived.add(Int(frames), ordering: .relaxed)
+        var loudest = soundPeak.load(ordering: .relaxed)
+        for sample in buffer { loudest = max(loudest, abs(Int(sample))) }
+        soundPeak.store(loudest, ordering: .relaxed)
+        guard gameRing.count < 48 * 40 * channels else {
+            soundDropped.add(Int(frames), ordering: .relaxed)
+            return
+        }
+        gameRing.write(buffer)
+    }
+
+    /// The PC's sound this session (frames): arrived, taken by the speaker, dropped; the
+    /// loudest sample (0…32768).
+    var soundStats: (arrived: Int, played: Int, dropped: Int, peak: Int) {
+        (soundArrived.load(ordering: .relaxed), soundPlayed.load(ordering: .relaxed),
+         soundDropped.load(ordering: .relaxed), soundPeak.load(ordering: .relaxed))
     }
 
     /// ArCleanup.
     @objc func stopPlayback() {
+        let sound = soundStats
+        logInfo("Session sound: \(sound.arrived) frames arrived, \(sound.played) played, \(sound.dropped) dropped, loudest sample \(sound.peak)")
         queue.sync {
             recovery.setWanted(false)
             playback = nil
@@ -478,7 +505,8 @@ final class SessionAudio: NSObject, @unchecked Sendable {
     private func makeSource(channels: Int) -> AVAudioSourceNode {
         let ring = gameRing
         let scratch = Scratch<Int16>(count: 8192 * channels)
-        return AVAudioSourceNode { isSilence, _, frameCount, audioBufferList -> OSStatus in
+        // The shared instance lives as long as the app: the block holds it without a count
+        return AVAudioSourceNode { [unowned self] isSilence, _, frameCount, audioBufferList -> OSStatus in
             let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = min(Int(frameCount), 8192)
             let read = ring.read(into: UnsafeMutableBufferPointer(start: scratch.pointer, count: frames * channels)) / channels
@@ -492,6 +520,7 @@ final class SessionAudio: NSObject, @unchecked Sendable {
                     out[i] = 0
                 }
             }
+            self.soundPlayed.add(read, ordering: .relaxed)
             if read == 0 { isSilence.pointee = true }
             return noErr
         }
