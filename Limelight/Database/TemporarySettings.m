@@ -7,7 +7,6 @@
 //
 
 #import "TemporarySettings.h"
-#import "OnScreenControls.h"
 
 @implementation TemporarySettings
 
@@ -67,7 +66,7 @@
         default:
             abort();
     }
-    self.onscreenControls = [NSNumber numberWithInteger:OnScreenControlsLevelOff];
+    self.onscreenControls = @0;
 #else
     self.bitrate = settings.bitrate;
     self.framerate = settings.framerate;

@@ -9,8 +9,6 @@
 #import "ControllerSupport.h"
 #import "Controller.h"
 
-#import "OnScreenControls.h"
-
 #import "DataManager.h"
 #include "Limelight.h"
 
@@ -62,13 +60,9 @@ static int ArtemisSendControllerArrivalEvent(uint8_t controllerNumber, uint16_t 
     float accumulatedScrollX;
     float accumulatedScrollY;
     
-    OnScreenControls *_osc;
-    Controller *_oscController;
-    
 #define EMULATING_SELECT     0x1
 #define EMULATING_SPECIAL    0x2
     
-    bool _oscEnabled;
     char _controllerNumbers;
     bool _multiController;
     bool _swapABXYButtons;
@@ -102,9 +96,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
 -(void) rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor
 {
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
-    if (controller == nil && controllerNumber == 0 && _oscEnabled) {
-        // TODO: Rumble emulation for OSC
-    }
     if (controller == nil) {
         // No connected controller for this player
         return;
@@ -117,9 +108,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
 -(void) rumbleTriggers:(uint16_t)controllerNumber leftTrigger:(uint16_t)leftTrigger rightTrigger:(uint16_t)rightTrigger
 {
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
-    if (controller == nil && controllerNumber == 0 && _oscEnabled) {
-        // TODO: Trigger rumble emulation for OSC
-    }
     if (controller == nil) {
         // No connected controller for this player
         return;
@@ -363,7 +351,7 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
 
 -(uint16_t) getActiveGamepadMask
 {
-    return (_multiController ? _controllerNumbers : 1) | (_oscEnabled ? 1 : 0) |
+    return (_multiController ? _controllerNumbers : 1) |
         (_virtualActive ? (1 << _virtualNumber) : 0);
 }
 
@@ -1068,61 +1056,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
 #endif
 }
 
--(void) updateAutoOnScreenControlMode
-{
-    // Auto on-screen control support may not be enabled
-    if (_osc == NULL) {
-        return;
-    }
-    
-    OnScreenControlsLevel level = OnScreenControlsLevelFull;
-    
-    // We currently stop after the first controller we find.
-    // Maybe we'll want to change that logic later.
-    for (int i = 0; i < [[GCController controllers] count]; i++) {
-        GCController *controller = [GCController controllers][i];
-        
-        if (controller != NULL) {
-            if (controller.extendedGamepad != NULL) {
-                level = OnScreenControlsLevelAutoGCExtendedGamepad;
-                if (@available(iOS 12.1, tvOS 12.1, *)) {
-                    if (controller.extendedGamepad.leftThumbstickButton != nil &&
-                        controller.extendedGamepad.rightThumbstickButton != nil) {
-                        level = OnScreenControlsLevelAutoGCExtendedGamepadWithStickButtons;
-                        if (@available(iOS 13.0, tvOS 13.0, *)) {
-                            if (controller.extendedGamepad.buttonOptions != nil) {
-                                // Has L3/R3 and Select, so we can show nothing :)
-                                level = OnScreenControlsLevelOff;
-                            }
-                        }
-                    }
-                }
-                break;
-            }
-        }
-    }
-    
-    // If we didn't find a gamepad present and we have a keyboard or mouse, turn
-    // the on-screen controls off to get the overlays out of the way.
-    if (level == OnScreenControlsLevelFull && [ControllerSupport hasKeyboardOrMouse]) {
-        level = OnScreenControlsLevelOff;
-        
-        // Ensure the virtual gamepad disappears to avoid confusing some games.
-        // If the mouse and keyboard disconnect later, it will reappear when the
-        // first OSC input is received.
-        ArtemisSendMultiControllerEvent(0, 0, 0, 0, 0, 0, 0, 0, 0);
-    }
-    
-    [_osc setLevel:level];
-}
-
--(void) initAutoOnScreenControlMode:(OnScreenControls*)osc
-{
-    _osc = osc;
-    
-    [self updateAutoOnScreenControlMode];
-}
-
 -(Controller*) assignController:(GCController*)controller {
     for (int i = 0; i < 4; i++) {
         // Artemis: not the on-screen gamepad's number
@@ -1135,12 +1068,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
             limeController.playerIndex = i;
             limeController.supportedEmulationFlags = EMULATING_SPECIAL | EMULATING_SELECT;
             limeController.gamepad = controller;
-
-            // If this is player 0, it shares state with the OSC (Artemis: there's no OSC)
-            if (_oscEnabled) {
-                limeController.mergedWithController = _oscController;
-                _oscController.mergedWithController = limeController;
-            }
             
             if (@available(iOS 13.0, tvOS 13.0, *)) {
                 if (controller.extendedGamepad != nil &&
@@ -1169,10 +1096,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
     }
     
     return nil;
-}
-
--(Controller*) getOscController {
-    return _oscController;
 }
 
 +(bool) isSupportedGamepad:(GCController*) controller {
@@ -1210,18 +1133,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
         mask = 0x1;
     }
     
-    DataManager* dataMan = [[DataManager alloc] init];
-    TemporarySettings* settings = [dataMan getSettings];
-    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
-    
-    // Even if no gamepads are present, we will always count one if OSC is enabled,
-    // or it's set to auto and no keyboard or mouse is present. Absolute touch mode
-    // disables the OSC.
-    // Artemis: never; the on-screen gamepad isn't shown
-    if (NO && level != OnScreenControlsLevelOff && (![ControllerSupport hasKeyboardOrMouse] || level != OnScreenControlsLevelAuto) && !settings.absoluteTouchMode) {
-        mask |= 0x1;
-    }
-    
     return mask;
 }
 
@@ -1251,13 +1162,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
     _swapABXYButtons = streamConfig.swapABXYButtons;
     _swapMouseButtons = [[NSUserDefaults standardUserDefaults] boolForKey:@"ArtemisSwapMouseButtons"];
     _delegate = delegate;
-
-    _oscController = [[Controller alloc] init];
-    _oscController.playerIndex = 0;
-
-    // Artemis never shows the on-screen gamepad (StreamView keeps it off), so there's no
-    // virtual controller to merge with a real one or to report as player 1
-    _oscEnabled = NO;
     
     Log(LOG_I, @"Number of supported controllers connected: %d", [ControllerSupport getGamepadCount]);
     Log(LOG_I, @"Multi-controller: %d", _multiController);
@@ -1295,9 +1199,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
             
             // Report the controller arrival to the host if we're connected
             [self reportControllerArrival:limeController];
-            
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
             
             // Notify the delegate
             [self->_delegate gamepadPresenceChanged];
@@ -1343,9 +1244,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
             memset(&self->_physicalSent, 0, sizeof(self->_physicalSent));
             [self->_controllerStreamLock unlock];
             
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
-            
             // Notify the delegate
             [self->_delegate gamepadPresenceChanged];
         }
@@ -1359,9 +1257,6 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
             
             // Register for mouse events
             [self registerMouseCallbacks: mouse];
-
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
             
             // Notify the delegate
             [self->_delegate mousePresenceChanged];
@@ -1373,24 +1268,15 @@ static ArtemisPadState ArtemisPadMerge(ArtemisPadState a, ArtemisPadState b) {
             
             // Unregister for mouse events
             [self unregisterMouseCallbacks: mouse];
-
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
             
             // Notify the delegate
             [self->_delegate mousePresenceChanged];
         }];
         _keyboardConnectObserver = [[NSNotificationCenter defaultCenter] addObserverForName:GCKeyboardDidConnectNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
             Log(LOG_I, @"Keyboard connected!");
-            
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
         }];
         _keyboardDisconnectObserver = [[NSNotificationCenter defaultCenter] addObserverForName:GCKeyboardDidDisconnectNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
             Log(LOG_I, @"Keyboard disconnected!");
-
-            // Re-evaluate the on-screen control mode
-            [self updateAutoOnScreenControlMode];
         }];
     }
     

@@ -440,8 +440,6 @@
         self->_stageLabel.hidden = YES;
         self->_tipLabel.hidden = YES;
         
-        [self->_streamView showOnScreenControls];
-        
         [self->_controllerSupport connectionEstablished];
         
         if (self->_settings.statsOverlay) {

@@ -17,7 +17,6 @@
 #import "CryptoManager.h"
 #import "IdManager.h"
 #import "Utils.h"
-#import "OnScreenControls.h"
 #import "../../Artemis/Bridge/ArtemisBridge.h"
 #import "KeyboardSupport.h"
 #import "GamepadFilter.h"

@@ -182,7 +182,6 @@ enum Typography {
 @objc(ArtemisTypography)
 final class ArtemisTypography: NSObject {
     @objc static func headlineFont() -> UIFont { Typography.uiFont(.headline) }
-    @objc static func bodyFont() -> UIFont { Typography.uiFont(.subheadline) }
     @objc static func captionFont() -> UIFont { Typography.uiFont(.caption) }
 }
 

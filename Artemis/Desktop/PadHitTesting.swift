@@ -79,19 +79,6 @@ enum PadHitTesting {
         let scaled = (clamped - deadzone) / (1 - deadzone)
         return (nx / mag * scaled, ny / mag * scaled)
     }
-
-    /// Map a point inside a view to NDS bottom-screen pixels (256×192).
-    static func ndsTouch(
-        x: Double,
-        y: Double,
-        width: Double,
-        height: Double
-    ) -> (x: UInt16, y: UInt16) {
-        guard width > 0, height > 0 else { return (0, 0) }
-        let nx = min(1, max(0, x / width))
-        let ny = min(1, max(0, y / height))
-        return (UInt16((nx * 255).rounded(.down)), UInt16((ny * 191).rounded(.down)))
-    }
 }
 
 /// On-screen analog stick that measures from where the thumb *landed*, not from the
