@@ -2,18 +2,20 @@
 //  SessionAudio.swift
 //  Artemis
 //
-//  Sound for a session with the microphone on, and Settings' Test microphone.
+//  Sound for every streaming session, and Settings' Test microphone.
 //
-//  With the microphone on, the PC's audio and the microphone share one AVAudioEngine running
-//  Apple's voice processing: the echo canceller knows what the iPhone's speaker plays, so the
-//  PC doesn't hear its own audio back, and noise is suppressed. The microphone's audio goes
-//  through MicFrameAssembler (48 kHz mono, 20 ms) and MicrophoneEncoder (Opus) to the PC as
-//  soon as each frame is complete. With the microphone off, sessions play through SDL as
-//  before (Connection.m) and nothing here runs.
+//  Every session's PC audio plays through one AVAudioEngine. With the microphone on, the
+//  microphone shares the same engine under Apple's voice processing: the echo canceller knows
+//  what the iPhone's speaker plays, so the PC doesn't hear its own audio back, and noise is
+//  suppressed. The microphone's audio goes through MicFrameAssembler (48 kHz mono, 20 ms) and
+//  MicrophoneEncoder (Opus) to the PC as soon as each frame is complete. With the microphone
+//  off, the engine runs playback-only (AVAudioSession.Category.playback, no voice processing
+//  and no microphone permission prompt).
 //
-//  The audio session is set before LiStartConnection (playAndRecord: the speaker by default,
-//  Bluetooth headphones over A2DP; the iPhone's own microphone unless the user picked another,
-//  so AirPods keep their full-quality sound).
+//  The audio session is set before LiStartConnection: playback with mixWithOthers when the
+//  microphone is off, or playAndRecord (speaker by default, Bluetooth headphones over A2DP;
+//  the iPhone's own microphone unless the user picked another, so AirPods keep their
+//  full-quality sound) when the microphone is on.
 //
 //  Threads: `queue` owns the engine and the session; the engine's render thread hands audio
 //  over through lock-free rings; the encoder thread converts, encodes and sends.
@@ -88,20 +90,16 @@ final class SessionAudio: NSObject, @unchecked Sendable {
 
     // MARK: Session (Connection.m)
 
-    /// Before LiStartConnection. With the microphone wanted, the session's audio runs here.
+    /// Before LiStartConnection. Sets up the audio session for playback (and microphone capture if wanted).
     @objc func prepare(microphone: Bool) {
         queue.sync {
             teardown()
             wantsCapture = microphone ? (Self.usesTestTone ? .tone : .microphone) : .none
-            guard microphone else { return }
-            input = MicSettings.current.input
+            if microphone {
+                input = MicSettings.current.input
+            }
             configureSession()
         }
-    }
-
-    /// The PC's audio plays here (not through SDL) for this session.
-    @objc var playsGameAudio: Bool {
-        queue.sync { wantsCapture != .none }
     }
 
     /// ArInit: the PC's audio format. Starts the engine (and the microphone with it).
@@ -234,21 +232,25 @@ final class SessionAudio: NSObject, @unchecked Sendable {
 
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
-        // Speaker by default (not the earpiece), Bluetooth headphones in full quality; the call
-        // link (HFP) only when the user picked a Bluetooth microphone. Mixing with other apps'
-        // audio, as sessions without the microphone do.
-        var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]
-        if wantsCapture == .microphone && input.usesBluetoothCallLink {
-            options.insert(.allowBluetoothHFP)
-        }
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: options)
+            if wantsCapture == .none {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            } else {
+                // Speaker by default (not the earpiece), Bluetooth headphones in full quality; the call
+                // link (HFP) only when the user picked a Bluetooth microphone. Mixing with other apps'
+                // audio, as playback-only sessions do.
+                var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]
+                if wantsCapture == .microphone && input.usesBluetoothCallLink {
+                    options.insert(.allowBluetoothHFP)
+                }
+                try session.setCategory(.playAndRecord, mode: .default, options: options)
+            }
             try? session.setPreferredSampleRate(48000)
             try? session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
             sessionActive = true
         } catch {
-            logInfo("Couldn't set up the audio session for the microphone: \(error.localizedDescription)")
+            logInfo("Couldn't set up the audio session: \(error.localizedDescription)")
         }
         applyPreferredInput()
         observeSession()
@@ -257,7 +259,9 @@ final class SessionAudio: NSObject, @unchecked Sendable {
     /// The chosen input if it's connected, else the iPhone's own microphone.
     private func applyPreferredInput() {
         guard wantsCapture == .microphone else {
-            listening = Listening(name: "the test tone", fellBack: false)
+            if wantsCapture == .tone {
+                listening = Listening(name: "the test tone", fellBack: false)
+            }
             return
         }
         let session = AVAudioSession.sharedInstance()
@@ -380,7 +384,7 @@ final class SessionAudio: NSObject, @unchecked Sendable {
         }
 
         if let playback {
-            let format = AVAudioFormat(standardFormatWithSampleRate: playback.rate, channels: AVAudioChannelCount(playback.channels))!
+            let format = Self.playbackFormat(sampleRate: playback.rate, channels: playback.channels)
             let source = makeSource(channels: playback.channels)
             engine.attach(source)
             engine.connect(source, to: engine.mainMixerNode, format: format)
@@ -454,6 +458,20 @@ final class SessionAudio: NSObject, @unchecked Sendable {
         }
         wantsCapture = .none
         listening = nil
+    }
+
+    /// Standard non-interleaved float format for mono/stereo and surround (5.1 / 7.1) streams.
+    private static func playbackFormat(sampleRate: Double, channels: Int) -> AVAudioFormat {
+        if channels <= 2, let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: AVAudioChannelCount(channels)) {
+            return format
+        }
+        let tag: AudioChannelLayoutTag = switch channels {
+        case 6: kAudioChannelLayoutTag_MPEG_5_1_A
+        case 8: kAudioChannelLayoutTag_MPEG_7_1_A
+        default: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels)
+        }
+        let layout = AVAudioChannelLayout(layoutTag: tag)!
+        return AVAudioFormat(standardFormatWithSampleRate: sampleRate, channelLayout: layout)
     }
 
     /// Plays the PC's audio from gameRing (render thread: no locks, no allocation).

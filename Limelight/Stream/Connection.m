@@ -12,9 +12,6 @@
 
 #import <VideoToolbox/VideoToolbox.h>
 
-#define SDL_MAIN_HANDLED
-#import <SDL.h>
-
 #include "Limelight.h"
 #include "opus_multistream.h"
 
@@ -46,9 +43,6 @@ static video_stats_t currentVideoStats;
 static video_stats_t lastVideoStats;
 static NSLock* videoStatsLock;
 
-static SDL_AudioDeviceID audioDevice;
-// Artemis: the PC's audio goes to ArtemisSessionAudio's engine (a session with the microphone)
-static BOOL audioUsesEngine;
 static OPUS_MULTISTREAM_CONFIGURATION audioConfig;
 static void* audioBuffer;
 static int audioFrameSize;
@@ -222,7 +216,7 @@ static int ArInitDecoder(POPUS_MULTISTREAM_CONFIGURATION opusConfig)
     int err;
     audioConfig = *opusConfig;
     audioFrameSize = opusConfig->samplesPerFrame * sizeof(short) * opusConfig->channelCount;
-    audioBuffer = SDL_malloc(audioFrameSize);
+    audioBuffer = malloc(audioFrameSize);
     if (audioBuffer == NULL) {
         Log(LOG_E, @"Failed to allocate audio frame buffer");
         return -1;
@@ -242,78 +236,28 @@ static int ArInitDecoder(POPUS_MULTISTREAM_CONFIGURATION opusConfig)
 
 int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int flags)
 {
-    SDL_AudioSpec want, have;
-    
-    // Artemis: with the microphone on, the PC's audio plays through the voice-processing
-    // engine, so the echo canceller knows what the speaker plays
-    audioUsesEngine = ArtemisSessionAudio.shared.playsGameAudio;
-    if (audioUsesEngine) {
-        if (ArInitDecoder(opusConfig) != 0 ||
-            ![ArtemisSessionAudio.shared startPlaybackWithSampleRate:opusConfig->sampleRate channels:opusConfig->channelCount]) {
-            Log(LOG_E, @"Failed to start session audio");
-            ArCleanup();
-            return -1;
-        }
-        return 0;
-    }
-
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
-        Log(LOG_E, @"Failed to initialize audio subsystem: %s\n", SDL_GetError());
-        return -1;
-    }
-        
-    SDL_zero(want);
-    want.freq = opusConfig->sampleRate;
-    want.format = AUDIO_S16;
-    want.channels = opusConfig->channelCount;
-    want.samples = opusConfig->samplesPerFrame;
-
-    audioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (audioDevice == 0) {
-        Log(LOG_E, @"Failed to open audio device: %s\n", SDL_GetError());
+    if (ArInitDecoder(opusConfig) != 0 ||
+        ![ArtemisSessionAudio.shared startPlaybackWithSampleRate:opusConfig->sampleRate channels:opusConfig->channelCount]) {
+        Log(LOG_E, @"Failed to start session audio");
         ArCleanup();
         return -1;
     }
-    
-    if (ArInitDecoder(opusConfig) != 0) {
-        ArCleanup();
-        return -1;
-    }
-    
-    // Start playback
-    SDL_PauseAudioDevice(audioDevice, 0);
-    
-    // Disable lowering volume of other audio streams (SDL sets AVAudioSessionCategoryOptionDuckOthers by default)
-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
-    
     return 0;
 }
 
 void ArCleanup(void)
 {
-    if (audioUsesEngine) {
-        [ArtemisSessionAudio.shared stopPlayback];
-    }
+    [ArtemisSessionAudio.shared stopPlayback];
 
     if (opusDecoder != NULL) {
         opus_multistream_decoder_destroy(opusDecoder);
         opusDecoder = NULL;
     }
-    
-    if (audioDevice != 0) {
-        SDL_CloseAudioDevice(audioDevice);
-        audioDevice = 0;
-    }
-    
+
     if (audioBuffer != NULL) {
-        SDL_free(audioBuffer);
+        free(audioBuffer);
         audioBuffer = NULL;
     }
-    
-    if (!audioUsesEngine) {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-    }
-    audioUsesEngine = NO;
 }
 
 void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
@@ -328,21 +272,8 @@ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
     
     decodeLen = opus_multistream_decode(opusDecoder, (unsigned char *)sampleData, sampleLength,
                                         (short*)audioBuffer, audioConfig.samplesPerFrame, 0);
-    if (decodeLen > 0 && audioUsesEngine) {
+    if (decodeLen > 0) {
         [ArtemisSessionAudio.shared play:(const int16_t*)audioBuffer frames:decodeLen];
-    }
-    else if (decodeLen > 0) {
-        // Provide backpressure on the queue to ensure too many frames don't build up
-        // in SDL's audio queue.
-        while (SDL_GetQueuedAudioSize(audioDevice) / audioFrameSize > 10) {
-            SDL_Delay(1);
-        }
-        
-        if (SDL_QueueAudio(audioDevice,
-                           audioBuffer,
-                           sizeof(short) * decodeLen * audioConfig.channelCount) < 0) {
-            Log(LOG_E, @"Failed to queue audio sample: %s\n", SDL_GetError());
-        }
     }
 }
 
