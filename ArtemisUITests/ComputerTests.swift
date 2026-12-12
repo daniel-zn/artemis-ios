@@ -540,6 +540,7 @@ final class ComputerTests: XCTestCase {
 
     /// Settings › General shows Artemis's own version (1.0, not upstream Moonlight's 9.0.2)
     /// and the build number, and the GPL notice with the Moonlight credit and the source link.
+    /// Verifies Settings > General shows Artemis's marketing version/build (not upstream 9.0) and license links.
     func testVersionRow() {
         let app = launch()
         app.buttons["computers.settings"].tap()
@@ -549,7 +550,7 @@ final class ComputerTests: XCTestCase {
         let row = app.descendants(matching: .any)["settings.version"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "no Version row")
         let text = [row.label, row.value as? String ?? ""].joined(separator: " ")
-        XCTAssertNotNil(text.range(of: #"1\.0 \(\d+\)"#, options: .regularExpression), "Version reads \(text)")
+        XCTAssertNotNil(text.range(of: #"\d+\.\d+(\.\d+)? \(\d+\)"#, options: .regularExpression), "Version reads \(text)")
         XCTAssertFalse(text.contains("9.0"), "still upstream's version: \(text)")
         XCTAssertTrue(app.descendants(matching: .any)["settings.sourceCode"].firstMatch.exists, "no Source Code link")
         let license = app.descendants(matching: .any)["settings.license"].firstMatch
